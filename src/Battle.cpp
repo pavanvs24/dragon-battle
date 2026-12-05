@@ -1,10 +1,26 @@
 #include <cstdlib>
 #include "Battle.h"
 #include "Utils.h"
+#include "Exceptions.h"
 
+// ---------------- BattleLog ----------------
+BattleLog::BattleLog() : lines(0) {}
+
+void BattleLog::log(const std::string& text) {
+    ++lines;
+    std::cout << "\n - " << text << "\n";
+}
+
+int BattleLog::getLines() const { return lines; }
+
+// ---------------- Battle ----------------
 Battle::Battle(Player &player, Player &enemy)
     : player(player), enemy(enemy), playerActive(0), enemyActive(0),
       turn(1), playerHealsLeft(3), enemyHealsLeft(3) {}
+
+Battle::~Battle() {}
+
+std::string Battle::title() const { return "BATTLE"; }
 
 void Battle::showStatus() const
 {
@@ -21,147 +37,154 @@ void Battle::showStatus() const
               << "(" << foe.getElement() << ", Lv" << foe.getLevel() << ")\n";
 }
 
+std::string Battle::effectNote(const Dragon& attacker, const Dragon& target) const
+{
+    int m = attacker.multiplierAgainst(target);
+    if (m > 100) return " It's super effective!";
+    if (m < 100) return " It's not very effective...";
+    return "";
+}
+
+void Battle::basicAttack(Dragon& attacker, Dragon& target)
+{
+    if (attacker.isFainted())
+        throw DeadDragonException(attacker.getName());
+
+    int damage = attacker.damageAgainst(target, attacker.getMove(0).getPower());
+    int before = target.getHp();
+    target -= damage;
+    log(attacker.getName() + " uses " + attacker.getMove(0).getName() + " on " + target.getName()
+        + " for " + std::to_string(before - target.getHp()) + " damage!" + effectNote(attacker, target));
+}
+
+void Battle::specialMove(Dragon& attacker, Dragon& target)
+{
+    if (attacker.isFainted())
+        throw DeadDragonException(attacker.getName());
+    if (!attacker.getMove(1).isReady())
+        throw InvalidMoveException("Special is still under cooldown!");
+
+    int dealt = attacker.specialAttack(target);        // POLYMORPHIC call: Fire, Water, Dark...
+    log(attacker.getName() + " uses " + attacker.getMove(1).getName() + " on " + target.getName()
+        + " for " + std::to_string(dealt) + " damage!" + effectNote(attacker, target));
+    std::cout << "   (" << attacker.describeSpecial() << ")\n";   // POLYMORPHIC call
+}
+
+void Battle::healDragon(Dragon& d, int& healsLeft)
+{
+    if (d.isFainted())
+        throw DeadDragonException(d.getName());
+    if (healsLeft <= 0)
+        throw InvalidMoveException("No heals left!");
+
+    int before = d.getHp();
+    d.heal(30);
+    healsLeft--;
+    log(d.getName() + " heals with " + std::to_string(d.getHp() - before) + " HP");
+}
+
+void Battle::doSwitch()
+{
+    for (int i = 0; i < player.getCount(); i++)
+    {
+        const Dragon &d = player.getDragon(i);
+        std::cout << i + 1 << ". " << d.getName() << " " << d.getHp() << "/" << d.getMaxHp();
+        if (d.isFainted())
+        {
+            std::cout << " (fainted)";
+        }
+        std::cout << "\n";
+    }
+    int pick = Utils::readInt("Switch to: ", 1, player.getCount()) - 1;
+    if (pick == playerActive)
+        throw InvalidMoveException("Already Fighting!");
+    if (player.getDragon(pick).isFainted())
+        throw DeadDragonException(player.getDragon(pick).getName());
+
+    playerActive = pick;
+    log("The player has picked " + player.getDragon(pick).getName());
+}
+
 bool Battle::playerTurn()
 {
-    Dragon &mine = player.getDragon(playerActive);
-    Dragon &foe = enemy.getDragon(enemyActive);
-
-    bool acted = false;
-    while (!acted)
+    while (true)
     {
+        Dragon &mine = player.getDragon(playerActive);
+        Dragon &foe = enemy.getDragon(enemyActive);
+
         std::cout << "1. Attack  2. Special  3. Defend  4. Heal (" << playerHealsLeft << " left)  5. Switch  6. Stats  7. Forfeit\n";
         int choice = Utils::readInt("Choose: ", 1, 7);
-        if (choice == 1)
+        try
         {
-            int power = mine.getMove(0).getPower();
-            int damage = mine.damageAgainst(foe, power);
-            int before = foe.getHp();
-            foe -= damage;
-            std::cout << "\n - " << mine.getName() << " uses " << mine.getMove(0).getName() << " on " << foe.getName() << " for " << before - foe.getHp() << " damage!\n";
-            acted = true;
-        }
-        if (choice == 2)
-        {
-            if (mine.getMove(1).isReady())
+            switch (choice)
             {
-                int power = mine.getMove(1).getPower();
-                int damage = mine.damageAgainst(foe, power);
-                int before = foe.getHp();
-                foe -= damage;
-                mine.getMove(1).use();
-                std::cout << "\n - " << mine.getName() << " uses " << mine.getMove(1).getName() << " on " << foe.getName() << " for " << before - foe.getHp() << " damage!\n";
-                acted = true;
-            }
-            else
-            {
-                std::cout << "\n - " << "Special is still under cooldown!\n";
-            }
-        }
-        if (choice == 3)
-        {
-            mine.defend();
-            std::cout << "\n - " << mine.getName() << " braces for the next hit!\n";
-            acted = true;
-        }
-        if (choice == 4)
-        {
-            if (playerHealsLeft > 0)
-            {
-                int before = mine.getHp();
-                mine.heal(30);
-                playerHealsLeft--;
-                std::cout << "\n - " << mine.getName() << " heals with " << mine.getHp() - before << " HP \n";
-                acted = true;
-            }
-            else
-            {
-                std::cout << "\n - " << "No heals left!\n";
-            }
-        }
-        if (choice == 5)
-        {
-            for (int i = 0; i < player.getCount(); i++)
-            {
-                const Dragon &d = player.getDragon(i);
-                std::cout << i + 1 << ". " << d.getName() << " " << d.getHp() << "/" << d.getMaxHp();
-                if (d.isFainted())
-                {
-                    std::cout << " (fainted)";
-                }
+            case 1:
+                basicAttack(mine, foe);
+                return true;
+            case 2:
+                specialMove(mine, foe);
+                return true;
+            case 3:
+                mine.defend();
+                log(mine.getName() + " braces for the next hit!");
+                return true;
+            case 4:
+                healDragon(mine, playerHealsLeft);
+                return true;
+            case 5:
+                doSwitch();
+                return true;
+            case 6:
+                std::cout << "\n--- Your dragon ---\n";
+                showStats(mine);
+                std::cout << "\n--- Enemy dragon ---\n";
+                showStats(foe);
                 std::cout << "\n";
-            }
-            int pick = Utils::readInt("Switch to: ", 1, player.getCount()) - 1;
-            if (pick == playerActive)
-            {
-                std::cout << "Already Fighting!\n";
-            }
-            else if (player.getDragon(pick).isFainted())
-            {
-                std::cout << "The Dragon has fainted!\n";
-            }
-            else
-            {
-                playerActive = pick;
-                std::cout << "\n - " << "The player has picked " << player.getDragon(pick).getName() << '\n';
-                acted = true;
+                break;
+            case 7:
+                std::cout << player.getName() << " forfeits the battle!\n";
+                return false;
             }
         }
-        if (choice == 6)
+        catch (const InvalidMoveException &e)      // the turn is NOT used up: ask again
         {
-            std::cout << "\n--- Your dragon ---\n";
-            showStats(mine);
-            std::cout << "\n--- Enemy dragon ---\n";
-            showStats(foe);
-            std::cout << "\n";
+            std::cout << "\n - " << e.what() << "\n";
         }
-        if (choice == 7)
+        catch (const DeadDragonException &e)
         {
-            std::cout << player.getName() << " forfeits the battle!\n";
-            return false;
+            std::cout << "\n - " << e.what() << "\n";
         }
     }
-    return true;
 }
 
 void Battle::enemyTurn()
 {
-    std::cout << "# Enemy's Turn\n";
+    std::cout << "# Enemy's Turn";
     Dragon &mine = enemy.getDragon(enemyActive);
     Dragon &foe = player.getDragon(playerActive);
     int roll = rand() % 100 + 1;
-    bool attacking = false;
 
     if (roll <= 70)
     {
-        attacking = true;
+        basicAttack(mine, foe);
     }
     else if (roll <= 90)
     {
         mine.defend();
-        std::cout << " - " << mine.getName() << " braces for the next hit!\n";
+        log(mine.getName() + " braces for the next hit!");
     }
     else
     {
-        if (enemyHealsLeft > 0 && mine.getHp() < mine.getMaxHp() / 2)
+        try
         {
-            int before = mine.getHp();
-            mine.heal(30);
-            enemyHealsLeft--;
-            std::cout << " - " << mine.getName() << " heals with " << mine.getHp() - before << " HP \n";
+            if (mine.getHp() >= mine.getMaxHp() / 2)
+                throw InvalidMoveException("not hurt enough to heal");
+            healDragon(mine, enemyHealsLeft);
         }
-        else
+        catch (const InvalidMoveException &)       // cannot heal: attack instead
         {
-            attacking = true;
+            basicAttack(mine, foe);
         }
-    }
-
-    if (attacking)
-    {
-        int power = mine.getMove(0).getPower();
-        int damage = mine.damageAgainst(foe, power);
-        int before = foe.getHp();
-        foe -= damage;
-        std::cout << " - " << mine.getName() << " uses " << mine.getMove(0).getName() << " on " << foe.getName() << " for " << before - foe.getHp() << " damage!\n";
     }
 }
 
@@ -172,11 +195,12 @@ void Battle::switchIfFainted(Player &who, int &active)
         return;
     }
     int next = who.firstLivingIndex();
-    std::cout << "\n - " << who.getDragon(active).getName() << " fainted!\n";
+    log(who.getDragon(active).getName() + " fainted!");
     if (next != -1)
-    {   
+    {
         active = next;
-        std::cout << " - " << who.getDragon(next).getName() << " enters the battle arena!\n\n";
+        log(who.getDragon(next).getName() + " enters the battle arena!");
+        std::cout << "\n";
     }
 }
 
@@ -196,7 +220,7 @@ bool Battle::run()
             break;
         }
         enemy.getDragon(enemyActive).endTurn();
-        enemyTurn();
+        enemyTurn();                                // VIRTUAL: Battle or BossBattle version
         switchIfFainted(player, playerActive);
         if (!player.hasLivingDragon())
         {
@@ -205,4 +229,43 @@ bool Battle::run()
         turn++;
     }
     return player.hasLivingDragon();
+}
+
+// ---------------- BossBattle ----------------
+BossBattle::BossBattle(Player &player, Player &enemy)
+    : Battle(player, enemy)                         // base constructor runs first
+{
+    enemyHealsLeft = 5;                             // protected member of Battle
+    log("A boss challenger appears! It can use its special move and heal 5 times.");
+}
+
+BossBattle::~BossBattle() {}
+
+std::string BossBattle::title() const { return "BOSS BATTLE"; }
+
+void BossBattle::enemyTurn()
+{
+    std::cout << "# Boss's Turn";
+    Dragon &mine = enemy.getDragon(enemyActive);
+    Dragon &foe = player.getDragon(playerActive);
+    int roll = rand() % 100 + 1;
+
+    try
+    {
+        if (roll <= 45)
+            specialMove(mine, foe);                 // may throw: still on cooldown
+        else if (roll <= 80)
+            basicAttack(mine, foe);
+        else if (roll <= 90)
+        {
+            mine.defend();
+            log(mine.getName() + " braces for the next hit!");
+        }
+        else
+            healDragon(mine, enemyHealsLeft);       // may throw: no heals left
+    }
+    catch (const InvalidMoveException &)
+    {
+        basicAttack(mine, foe);                     // fallback
+    }
 }

@@ -3,6 +3,9 @@
 #include "Utils.h"
 #include <iostream>
 #include <iomanip>
+#include <cstdlib>
+#include <ctime>
+
 
 Game::Game() : catalog(nullptr), catalogSize(0), player(nullptr) {
     std::cout << "\n[Building Catalog...]\n";
@@ -101,7 +104,31 @@ void Game::mainMenu() {
 }
 
 void Game::startBattle() {
-    // TODO(D): buildEnemy(stage), run a Battle, level-ups / unlockNextStage on win, healAll after
+    std::cout << "\n - Preparing the Battlefield...\n";
+    int stage = player->getStage();
+
+    int chosen[SQUAD_MAX];
+    Player squad = buildSquad(SQUAD_MAX, chosen);
+    Player enemy = buildEnemy(stage);
+
+    for (int s = 1; s < stage; s++)
+        squad.unlockNextStage();
+
+    Utils::banner("BATTLE");
+    Battle b(squad, enemy);
+    bool won = b.run();
+
+    if (won) {
+        //Level up
+        for (int i = 0; i < squad.getCount(); i++)
+            ++player->getDragon(chosen[i]);
+        
+        player->unlockNextStage();
+        std::cout << "\n - Stage " << stage << " Cleared !";
+        std::cout << "\n - Your Dragons grew stronger !\n";
+    }
+    else
+        std::cout << "\n - DEFEAT...\n";
 }
 
 void Game::breedMenu() {
@@ -173,12 +200,48 @@ void Game::howToPlay() const {
               << "- Breeding: two different dragons in your stable make a new one (max 6 dragons)\n\n";
 }
 
+Player Game::buildSquad(int maxSize, int chosen[]) {
+    Player squad("squad");
+    int size = (player->getCount() > maxSize) ? maxSize : player->getCount();
+    
+    showStable();
+    std::cout << '\n';
+    for (int i = 0; i < size; i++) {
+        int choice = Utils::readInt("Pick Dragon " + std::to_string(i+1) + ": ", 1, player->getCount());
+        bool duplicate = false;
+        for (int  k = 0; k < i; k++) {
+            if (chosen[k] + 1 == choice) {
+                duplicate = true;
+                break;
+            }
+        }
+        if (duplicate) {
+            std::cout << "That dragon is already selected.\n";
+            i--;
+            continue;
+        }
+        chosen[i] = choice - 1;
+        squad.addDragon(player->getDragon(choice - 1));
+    }
+    return squad;
+}
+
 Player Game::buildEnemy(int stage) const {
-    // TODO(D): stages in docs/DESIGN.md
-    return Player("Wild Trainer");
+    Player enemy("Wild Trainer");
+    int teamSize = (stage == 1) ? 2 : 3;
+
+    for (int i = 0; i < teamSize; i++) {
+        int selector = rand() % catalogSize;
+        enemy.addDragon(catalog[selector]);
+
+        for (int k = 0; k < stage - 1; k++)
+            ++enemy.getDragon(i);
+    }
+    return enemy;
 }
 
 void Game::run() {
+    srand(static_cast<unsigned>(time(0)));
     Utils::banner("DRAGON BATTLE");
     firstRunSetup();
     mainMenu();

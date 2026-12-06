@@ -4,16 +4,12 @@
 #include <iostream>
 #include <string>
 #include "Dragon.h"
+#include "Team.h"
 
-class Player {
+class Player : private Team<Dragon> {
 private:
     std::string name;
-    Dragon* stable;     // dynamic array, capacity grows from 2 up to MAX_DRAGONS
-    int count;          // dragons currently in the stable
-    int capacity;       // allocated slots
-    int stage;          // highest unlocked stage, starts at 1
-
-    void grow();        // new[] bigger array, copy, delete[] old
+    int stage;                      // highest unlocked stage, starts at 1
 
 public:
     static const int MAX_DRAGONS = 6;
@@ -21,17 +17,18 @@ public:
     Player(const std::string& name = "Trainer");
     Player(const Player& other);                // deep copy
     Player& operator=(const Player& other);     // deep copy, self-assignment safe
-    ~Player();                                  // delete[] stable
+    ~Player();
 
-    // Stable management
-    bool addDragon(const Dragon& d);            // false if the stable is full
-    bool breed(int i, int j);                   // adds stable[i] + stable[j]; false if invalid or full
-    Dragon&       getDragon(int index);         // bounds-checked
+    // Stable management (throws TeamFullException, BreedingException, IndexException)
+    Player& addDragon(const Dragon& d);         // adds a polymorphic clone; chainable
+    Dragon& breed(int i, int j);                // breeds stable[i] + stable[j], returns child
+    Dragon&       getDragon(int index);         // bounds-checked, rethrows IndexException
     const Dragon& getDragon(int index) const;
     int  getCount() const;
     bool hasLivingDragon() const;
     int  firstLivingIndex() const;              // -1 if all fainted
-    Player& healAll();                          // chainable (returns *this)
+    Player& healAll();                          // chainable
+    Player& sortByPower();                      // strongest first, chainable
 
     // Progress
     const std::string& getName() const;
